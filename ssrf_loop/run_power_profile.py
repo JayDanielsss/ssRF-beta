@@ -26,7 +26,7 @@ def parse_args():
     t = p.add_argument_group('bin timing')
     t.add_argument('--bin-us', type=float, default=None, help='dwell per bin')
     t.add_argument('--pass-us', type=float, default=None, help='time for one full pass; overrides --bin-us')
-    t.add_argument('--step-us', type=float, default=15.0, help='generator step time per bin (default 15)')
+    t.add_argument('--step-us', type=float, default=0.0, help='generator step time per bin (default 0: a bin is its dwell)')
     t.add_argument('--reverse', action='store_true')
     t.add_argument('--keep-average', action='store_true')
     m = p.add_argument_group('manual checks')

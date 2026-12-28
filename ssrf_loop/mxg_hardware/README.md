@@ -8,9 +8,10 @@ This is separate from **SCPI list mode** in `../generator.py`, which programs th
 
 - **NI `ao0`** → MXG rear **FM** input (sweeps frequency across bins)
 - **NI `ao1`** → MXG rear **AM** input (exponential AM for per-bin level)
-- **MXG** RF out at a safe CW level; FM deviation and AM depth set in software
+- **MXG** RF out at the strongest bin's level (at most `max_dbm`); FM deviation and AM depth set in software
+- The card runs at 800 kS/s, ±1 V on both outputs
 
-Calibration defaults sit in `rf_calibration_defaults.json` (centre MHz, span kHz, sample rate, max dBm, volt limits, optional `fm_offset_json`).
+Calibration defaults sit in `rf_calibration_defaults.json` (centre MHz, span kHz, sample rate, max dBm, volt limits, dark FM). Measured files, if present next to it, are read at connect: `fm_offset.json` (the MXG's carrier offset), `am_cal.json` (the AM curve), `am_dyn.json` (the step correction). They are measured per lab setup and are not in the repo; without them the defaults are used.
 
 ## Modules
 
@@ -30,17 +31,23 @@ python3 ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --plan
 python3 ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --bin-us 51 --seconds 30
 ```
 
-`--plan` prints the bin table only (no hardware). `--hold FM_V AM_V` holds fixed FM/AM volts for bench checks.
+`--plan` prints the bin table only (no hardware), with the calibration files in use. `--hold FM_V AM_V` holds fixed FM/AM volts for bench checks.
 
 Overrides: `--offset`, `--center`, `--span`, `--address` (MXG VISA resource).
 
 ## GUI integration
 
-In `run_loop.py`, enable **Instrument loop** → **Generator** tab → **AM/FM modulation (MXG + NI)**. **Send inferred program** maps the current Actor output (R-axis frequencies → MHz via calibration span, relative powers → dBm) through `profile_to_drive` / `build_waveforms` and starts playback in a background thread for **RF on time** seconds.
+In `run_loop.py`, enable **Instrument loop** → **Generator** tab → **AM/FM modulation (MXG + NI)**. **Send inferred program** (or "send to generator: NMR exp loop") maps the current Actor output through `program_arrays_to_profile` (R → MHz: `center_mhz` + R × `khz_per_r`, 61.655 kHz per R; U → mW by `mw_per_u`, then dBm), `profile_to_drive` and `build_waveforms`, and plays it.
+
+Each profile is played **once** (one pass, **bin dwell us** per bin, 10 µs default). Between profiles RF stays on **dark**: AM at -1 V (about 24 dB below the level) and FM parked `dark_fm_khz` (950 kHz) from the centre, outside the NMR span, so the next profile starts at once. RF goes fully off after `idle_off_s` (60 s) without a profile, or on Stop. The MXG and the card stay connected between profiles. **RF on time** is not used in this mode.
+
+Bins above `max_dbm` (1 dBm) are left out and the rest driven, as are bins more than `min_db` below the strongest.
+
+Timing on the lab PC (Windows): about 1.1 ms from a profile to the RF playing it (worst 1.9 ms in 200). The driver sets the card write to poll (NI's default sleeps 1 ms per write) and a 1 ms Windows timer while connected (without it, card writes stall up to about 20 ms).
 
 Before send, `generator.send_program()` applies the same **power cut** as list mode (`RF_BIN_POWER_CUT_REL` in `../constants.py`): bins at or below 1% of `u_max` are omitted so the FM/AM waveform only steps through bins that carry meaningful power.
 
-Generator address field should be the **MXG VISA resource** (for example `TCPIP0::10.0.0.8::inst0::INSTR`), not `host:5025`.
+Generator address field should be the **MXG VISA resource** (for example `TCPIP0::10.0.0.8::inst0::INSTR`, or `TCPIP0::10.0.0.8::5025::SOCKET`), not `host:5025`.
 
 ## Dependencies
 
@@ -51,4 +58,4 @@ Absent drivers raise a clear error at send time; use list mode if you only have 
 
 ## FM offset
 
-Production runs assume FM offset is checked periodically (see comments in `run_power_profile.py`). Store measured offset in JSON and reference it from `rf_calibration_defaults.json` under `fm_offset_json` when you wire that up.
+The MXG's carrier sits a few kHz from where it is set, and the offset drifts between sessions. Measure it now and then (with a scope or spectrum analyser) and keep it in `fm_offset.json` (`{"fm_offset_khz": ...}`) next to `rf_calibration_defaults.json`; it is read at connect. Without it, `fm_offset_khz` from the defaults is used.
