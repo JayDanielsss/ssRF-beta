@@ -1,0 +1,10 @@
+{
+  "scope_address": "",
+  "monitor_port": 5101,
+  "loss_db": 2.5,
+  "trigger_db": -12.0,
+  "search_khz": 20.0,
+  "ok_db": 1.0,
+  "ok_khz": 5.0,
+  "save_dir": ""
+}

@@ -79,3 +79,15 @@ def load_calibration(path: Path | None = None, data_dir: Path | None = None):
             steps = sorted((float(s['delta_db']), [float(v) for v in s['dynamic_db']]) for s in dyn['steps'])
             cal.am_dyn = {'times_us': [float(t) for t in dyn['times_us']], 'steps': steps}
     return setup, cal
+
+def load_scope_settings(path: Path | None = None):
+    """The scope check's settings (scope_settings.json): address, monitor port, cable loss, trigger, search window."""
+    return json.loads((_PKG / 'scope_settings.json' if path is None else Path(path)).read_text(encoding='utf-8'))
+
+
+def save_fm_offset(offset_khz, how):
+    """A measured FM offset to the fm_offset.json that load_calibration reads."""
+    from datetime import datetime
+    name = json.loads(_DEFAULT_JSON.read_text(encoding='utf-8')).get('fm_offset_json') or 'fm_offset.json'
+    (_PKG / name).write_text(json.dumps({'fm_offset_khz': round(float(offset_khz), 2),
+                                         'measured': datetime.now().isoformat(timespec='seconds'), 'how': how}, indent=1))

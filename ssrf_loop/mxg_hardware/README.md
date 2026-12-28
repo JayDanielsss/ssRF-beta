@@ -1,75 +1,162 @@
 # mxg_hardware
 
-Hardware path for putting a **power profile** on an Agilent/Keysight MXG using **external FM and AM** (NI analog outputs), matching the workflow in `../run_power_profile.py`.
+Plays ssRF-beta's RF power profile on an Agilent/Keysight **MXG N5181A** through an **NI PCIe-6321** card, and checks the RF on a scope. Each profile is played once, as fast as the card allows, and the RF waits dark until the next one.
 
-This is separate from **SCPI list mode** in `../generator.py`, which programs the generator over Ethernet with a frequency/power/dwell list.
+**Wire → Set up → Run → Check on the scope**
 
-## Signal path
+1. [Wiring](#1-wiring)
+2. [Settings](#2-settings)
+3. [Run with ssRF-beta](#3-run-with-ssrf-beta)
+4. [Run through the socket](#4-run-through-the-socket)
+5. [What happens to a profile](#5-what-happens-to-a-profile)
+6. [Check the RF on the scope](#6-check-the-rf-on-the-scope)
+7. [Try it without hardware](#7-try-it-without-hardware)
+8. [How the code is organised](#8-how-the-code-is-organised)
 
-- **NI `ao0`** → MXG rear **FM** input (sweeps frequency across bins)
-- **NI `ao1`** → MXG rear **AM** input (exponential AM for per-bin level)
-- **MXG** RF out at the strongest bin's level (at most `max_dbm`); FM deviation and AM depth set in software
-- The card runs at 800 kS/s, ±1 V on both outputs
+Only one program can hold the MXG and the NI card: close fastrf (or any other driver) first.
 
-Calibration defaults sit in `rf_calibration_defaults.json` (centre MHz, span kHz, sample rate, max dBm, volt limits, dark FM). Measured files, if present next to it, are read at connect: `fm_offset.json` (the MXG's carrier offset), `am_cal.json` (the AM curve), `am_dyn.json` (the step correction). They are measured per lab setup and are not in the repo; without them the defaults are used.
+## 1. Wiring
 
-## Modules
+The card's two outputs set each bin's frequency and level; the MXG only needs setting up once.
 
-| File | Role |
-|------|------|
-| `rf_calibration.py` | `Setup` + `Calibration` dataclasses, `load_calibration()` |
-| `mxg_profile.py` | CSV or inferred arrays → `DrivePlan` → FM/AM sample waveforms |
-| `mxg_driver.py` | `MxgDriver`: pyvisa MXG setup, nidaqmx waveform or hold |
-| `playback.py` | `play_power_profile()` / `stop_playback()` for the GUI worker |
-| `tcp_server.py` | the same drive behind a socket, for the "TCP - SCPI list" mode |
+| from | to | does |
+|---|---|---|
+| NI `ao0` | MXG rear **FM** input (EXT2) | the bin's frequency: 1000 kHz per volt around 32.68 MHz |
+| NI `ao1` | MXG rear **AM** input (EXT1), exponential AM (40 dB) | the bin's level below the MXG's |
+| MXG RF OUT | Tektronix scope CH1 (50 Ω) | only for the scope check |
 
-## Standalone CLI
+The card runs at 800 kS/s, ±1 V on both outputs. The MXG is set up at connect (`*RST`, CW, FM, AM); per profile only the card plays, plus a `POWer` command when the level has to change.
 
-From repo root:
+## 2. Settings
 
+Each lab PC keeps its own addresses and ports. Edit them once, not in the code.
+
+| to change | edit |
+|---|---|
+| MXG address | `mxg_address` in `rf_calibration_defaults.json` (for example `TCPIP0::<MXG IP>::5025::SOCKET`) |
+| the socket's port | `tcp_port` in `rf_calibration_defaults.json` (default 5025, lab: 5100); ssRF-beta's TCP address must match |
+| bin dwell | the Generator tab's **bin dwell us** (default in `../config.py`); `tcp_server --bin-us` |
+| centre, R scale, U → mW, max power, depth kept, dark tone, idle-off | `setup` in `rf_calibration_defaults.json`, or the defaults in `rf_calibration.py` (`Setup`) |
+| scope address, cable loss (2.5 dB), trigger, search window | `scope_settings.json` (or the scope window's address field) |
+| which bins ssRF-beta sends at all (1 % cut) | `RF_BIN_POWER_CUT_REL` in `../constants.py` |
+
+## 3. Run with ssRF-beta
+
+ssRF-beta calls `playback.py` itself: the shortest path from a spectrum to the RF, and no extra program to start.
+
+**terminal, lab PC (MSYS2)**
 ```bash
-python3 ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --plan
-python3 ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --bin-us 51 --seconds 30
+python run_loop.py
 ```
 
-`--plan` prints the bin table only (no hardware), with the calibration files in use. `--hold FM_V AM_V` holds fixed FM/AM volts for bench checks.
+In the window:
+1. Tick **Instrument loop**.
+2. **RF protocol** → **MXG — AM/FM via NI DAC**.
+3. Generator tab → **Edit generator address...** → the MXG's VISA address, `TCPIP0::<MXG IP>::5025::SOCKET` (an address without `::` uses `mxg_address` from the json).
+4. **bin dwell us** 10, **step us** 0.
+5. **send to generator** → **manual (Send button)** to try one profile, or **NMR exp loop** to send one per spectrum.
 
-Overrides: `--offset`, `--center`, `--span`, `--address` (MXG VISA resource).
+**Check that it works**
+- [ ] the first profile takes about half a second (it connects and sets up the MXG); the next ones play at once
+- [ ] no error line in the window
+- [ ] the RF goes off 60 s after the last profile, or at once when you untick **Instrument loop** or change the RF protocol
 
-## GUI integration
+## 4. Run through the socket
 
-In `run_loop.py`, enable **Instrument loop** → **Generator** tab → **AM/FM modulation (MXG + NI)**. **Send inferred program** (or "send to generator: NMR exp loop") maps the current Actor output through `program_arrays_to_profile` (R → MHz: `center_mhz` + R × `khz_per_r`, 61.655 kHz per R; U → mW by `mw_per_u`, then dBm), `profile_to_drive` and `build_waveforms`, and plays it.
+The same drive behind a socket, for ssRF-beta's TCP mode. Use it to run the drive in its own terminal, where you see each profile it plays.
 
-Each profile is played **once** (one pass, **bin dwell us** per bin, 10 µs default). Between profiles RF stays on **dark**: AM at -1 V (about 24 dB below the level) and FM parked `dark_fm_khz` (950 kHz) from the centre, outside the NMR span, so the next profile starts at once. RF goes fully off after `idle_off_s` (60 s) without a profile, or on Stop. The MXG and the card stay connected between profiles. **RF on time** is not used in this mode.
-
-Bins above `max_dbm` (1 dBm) are left out and the rest driven, as are bins more than `min_db` below the strongest.
-
-Timing on the lab PC (Windows): about 1.1 ms from a profile to the RF playing it (worst 1.9 ms in 200). The driver sets the card write to poll (NI's default sleeps 1 ms per write) and a 1 ms Windows timer while connected (without it, card writes stall up to about 20 ms).
-
-Before send, `generator.send_program()` applies the same **power cut** as list mode (`RF_BIN_POWER_CUT_REL` in `../constants.py`): bins at or below 1% of `u_max` are omitted so the FM/AM waveform only steps through bins that carry meaningful power.
-
-Generator address field should be the **MXG VISA resource** (for example `TCPIP0::10.0.0.8::inst0::INSTR`, or `TCPIP0::10.0.0.8::5025::SOCKET`), not `host:5025`.
-
-## With or without a socket
-
-The same drive runs two ways; pick one, as only one program can hold the MXG and the NI card:
-
-- **Without a socket:** Generator tab → **AM/FM modulation (MXG + NI)**, address the MXG's VISA resource. ssRF-beta calls `playback.py` directly.
-- **With a socket:** start the server, then Generator tab → **TCP - SCPI list**, address `127.0.0.1:5025`:
-
+**terminal 1, lab PC (MSYS2)**
 ```bash
-python3 -m ssrf_loop.mxg_hardware.tcp_server --address TCPIP0::<MXG IP>::5025::SOCKET
+python -m ssrf_loop.mxg_hardware.tcp_server
+```
+It prints `listening on 127.0.0.1:5100` (the port from `tcp_port`).
+
+**terminal 2**
+```bash
+python run_loop.py
+```
+In the window: **Instrument loop** → **RF protocol** → **TCP — SCPI list mode**, address `127.0.0.1:5100`, **send to generator** → **NMR exp loop**. **bin dwell us**, **step us** and **RF on time s** are greyed out in this mode: the server's `--bin-us` (10) sets the dwell.
+
+The server reads ssRF-beta's list (`SOUR:LIST:FREQ` in R, `SOUR:LIST:POW` in U) and answers `*OPC?` with `1`, or with the reason it refused.
+
+| option | does |
+|---|---|
+| `--port`, `--address` | override `tcp_port` and `mxg_address` from the json |
+| `--bin-us` | bin dwell, µs (10) |
+| `--host 0.0.0.0` | accept other computers (no login: only on a trusted network) |
+| `--dry-run` | print the MXG commands, no hardware |
+
+**Check that it works**
+- [ ] terminal 1 prints `played N bins: ...` for each profile
+- [ ] Ctrl+C in terminal 1: RF off, MXG released
+
+## 5. What happens to a profile
+
+Both ways above go through `playback.py`, so they behave the same: one pass per profile, RF dark between, RF off after 60 s.
+
+1. R → MHz (`center_mhz` + R × `khz_per_r`, 61.655 kHz per R); U → mW (`mw_per_u`) → dBm. ssRF-beta has already left out bins under 1 % of `u_max`.
+2. Left out: bins above `max_dbm` (1 dBm), and bins more than `min_db` (17 dB) below the strongest.
+3. The MXG's level: the strongest bin, or the current level if every bin still fits under it (no MXG command).
+4. Each bin → FM and AM volts, padded with a dark lead.
+5. One pass on the card (**bin dwell us** per bin), then dark: AM −1 V (about 24 dB down), FM parked 950 kHz off centre, outside the NMR span.
+
+## 6. Check the RF on the scope
+
+Measures each profile the drive plays, bin by bin, against what was asked. It runs beside either way above and never slows the drive.
+
+**terminal, lab PC (MSYS2)**
+```bash
+python -m ssrf_loop.mxg_hardware.scope_view
+```
+It prints `waiting for the drive at 127.0.0.1:5101`, and starts measuring with the next profile played.
+
+- **Shows:** driven against measured (MHz or R, dBm or mW, or against time), each bin's dB and kHz errors, the bin table.
+- **save every profile:** every bin to `data/run_<date>-<time>_<dwell>us.csv` (a new file per dwell).
+- **Correct FM offset:** the median frequency error of the last pass becomes the MXG's FM offset, applied at once and saved to `fm_offset.json`. Use it at the start of a session.
+- The scope reads about two records a second; with profiles coming faster it measures the newest each time.
+
+**Check that it works**
+- [ ] each bin's power within a few tenths of a dB of the asked one
+- [ ] each bin's frequency within a few kHz (after **Correct FM offset**)
+
+## 7. Try it without hardware
+
+Every part has a dry mode, so the whole path can be run on any computer.
+
+**terminal (any computer)**
+```bash
+python ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --plan   # the bins, volts, calibration
+python -m ssrf_loop.mxg_hardware.tcp_server --dry-run                        # MXG commands printed
+python -m ssrf_loop.mxg_hardware.scope_view --dry-run                        # made-up scope records
+python run_loop.py --check                                                   # ssRF-beta's own check
 ```
 
-It reads ssRF-beta's list (`SOUR:LIST:FREQ` in R, `SOUR:LIST:POW` in U), plays it once through `playback.py` (the same rules, dark between profiles, RF off after `idle_off_s`) and answers `*OPC?` with `1`, or with the reason it refused. Each bin gets `--bin-us` (10 µs); the client's `DWEL` is not used. `--host 0.0.0.0` accepts other computers; `--dry-run` prints the MXG commands without hardware. Ctrl+C: RF off, MXG released.
+With the server and the scope window running dry, ssRF-beta's TCP mode at `127.0.0.1:5025` sends profiles through the whole path, and the dry window measures them.
 
-## Dependencies
+**On the bench** (hardware, no ssRF-beta): `run_power_profile.py profile.csv --bin-us 10 --seconds 5` holds the RF on that profile for 5 s; `--hold FM_V AM_V` holds fixed volts.
 
-- **pyvisa** — MXG SCPI
-- **nidaqmx** — NI analog waveform output
+## 8. How the code is organised
 
-Absent drivers raise a clear error at send time; use list mode if you only have raw SCPI Ethernet.
+For anyone changing it: hardware in one file, math in another, and a thin layer between them and ssRF-beta.
 
-## FM offset
+```
+tcp_server.py  ──┐        (socket front end)
+ssRF-beta GUI  ──┴─► playback.py ──► mxg_profile.py   rows → FM/AM volts (no hardware)
+                       │   │    └──► mxg_driver.py    MXG over pyvisa, NI card over nidaqmx
+                       │   └──────► rf_calibration.py  settings and calibration files
+                       └─► monitor.py ── port 5101 ──► scope_view.py ─► scope.py ─► the scope (VISA)
+```
 
-The MXG's carrier sits a few kHz from where it is set, and the offset drifts between sessions. Measure it now and then (with a scope or spectrum analyser) and keep it in `fm_offset.json` (`{"fm_offset_khz": ...}`) next to `rf_calibration_defaults.json`; it is read at connect. Without it, `fm_offset_khz` from the defaults is used.
+| file | role |
+|---|---|
+| `mxg_driver.py` | hardware only: connect, set up the MXG, load and play the card, RF on/off, dark |
+| `mxg_profile.py` | math only: profile rows → bins → card volts; `program_arrays_to_profile` (R/U input) |
+| `rf_calibration.py` | `Setup` and `Calibration`, `load_calibration()`, scope settings, saving the FM offset |
+| `playback.py` | keeps one MXG open: `play_power_profile()`, `stop_playback()`; sends each profile to the scope window |
+| `tcp_server.py` | the same drive behind a socket |
+| `monitor.py` | port 5101: queues each played profile to the connected scope windows |
+| `scope_view.py`, `scope.py`, `scope_style.py` | the scope window, the record reading and fit, the look |
+
+When changing code: hardware behaviour goes in `mxg_driver.py`, profile rules and volts in `mxg_profile.py`, new settings in `Setup` (with a default) and the json. `playback.py` should stay thin, and nothing on the drive path may wait for the scope.
+
+**Needs:** numpy; pyvisa (the MXG and the scope); nidaqmx (the NI card, Windows); PyQt6 and pyqtgraph (the scope window only). A missing driver raises a clear error at send time.
