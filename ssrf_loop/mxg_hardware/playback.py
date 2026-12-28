@@ -18,6 +18,7 @@ _mxg = None  # MxgDriver, kept open between profiles
 _cal = None
 _idle = None  # threading.Timer: RF off after setup.idle_off_s without a profile
 _last_error = ''
+DRY_RUN = False  # tcp_server --dry-run: no hardware, the MXG commands printed
 
 
 def stop_playback():
@@ -35,7 +36,7 @@ def play_power_profile(freq, powers, u_max, seconds, *, bin_us=10.0, step_us=0.0
     """One pass of the inferred program, then RF dark until the next. seconds (RF on time) is not used here."""
     global _last_error
     setup, cal = load_calibration() if _mxg is None else (_mxg.setup, _cal)
-    if mxg_address and str(mxg_address) != setup.mxg_address:
+    if mxg_address and '::' in str(mxg_address) and str(mxg_address) != setup.mxg_address:  # not a VISA address: the json's
         stop_playback()
         setup, cal = load_calibration()
         setup.mxg_address = str(mxg_address)
@@ -70,7 +71,7 @@ def _play(rows, timing, setup, cal):
     with _lock:
         _cancel_idle()
         if _mxg is None:
-            mxg = MxgDriver(setup).__enter__()
+            mxg = MxgDriver(setup, DRY_RUN).__enter__()
             try:
                 mxg.configure_mxg(choose_level(rows, setup, cal), cal)
             except Exception:

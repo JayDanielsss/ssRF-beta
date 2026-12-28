@@ -31,6 +31,7 @@ class Setup:
     rate_hz: float = 100_000.0
     max_dbm: float = -5.0
     mxg_address: str = 'TCPIP0::127.0.0.1::inst0::INSTR'
+    tcp_port: int = 5025  # tcp_server.py's port (ssRF-beta's TCP mode: 127.0.0.1:<port>)
     ni_ao_fm: str = 'Dev1/ao0'
     ni_ao_am: str = 'Dev1/ao1'
     fm_input: str = 'EXT2'

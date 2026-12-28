@@ -21,6 +21,7 @@ Calibration defaults sit in `rf_calibration_defaults.json` (centre MHz, span kHz
 | `mxg_profile.py` | CSV or inferred arrays → `DrivePlan` → FM/AM sample waveforms |
 | `mxg_driver.py` | `MxgDriver`: pyvisa MXG setup, nidaqmx waveform or hold |
 | `playback.py` | `play_power_profile()` / `stop_playback()` for the GUI worker |
+| `tcp_server.py` | the same drive behind a socket, for the "TCP - SCPI list" mode |
 
 ## Standalone CLI
 
@@ -48,6 +49,19 @@ Timing on the lab PC (Windows): about 1.1 ms from a profile to the RF playing it
 Before send, `generator.send_program()` applies the same **power cut** as list mode (`RF_BIN_POWER_CUT_REL` in `../constants.py`): bins at or below 1% of `u_max` are omitted so the FM/AM waveform only steps through bins that carry meaningful power.
 
 Generator address field should be the **MXG VISA resource** (for example `TCPIP0::10.0.0.8::inst0::INSTR`, or `TCPIP0::10.0.0.8::5025::SOCKET`), not `host:5025`.
+
+## With or without a socket
+
+The same drive runs two ways; pick one, as only one program can hold the MXG and the NI card:
+
+- **Without a socket:** Generator tab → **AM/FM modulation (MXG + NI)**, address the MXG's VISA resource. ssRF-beta calls `playback.py` directly.
+- **With a socket:** start the server, then Generator tab → **TCP - SCPI list**, address `127.0.0.1:5025`:
+
+```bash
+python3 -m ssrf_loop.mxg_hardware.tcp_server --address TCPIP0::<MXG IP>::5025::SOCKET
+```
+
+It reads ssRF-beta's list (`SOUR:LIST:FREQ` in R, `SOUR:LIST:POW` in U), plays it once through `playback.py` (the same rules, dark between profiles, RF off after `idle_off_s`) and answers `*OPC?` with `1`, or with the reason it refused. Each bin gets `--bin-us` (10 µs); the client's `DWEL` is not used. `--host 0.0.0.0` accepts other computers; `--dry-run` prints the MXG commands without hardware. Ctrl+C: RF off, MXG released.
 
 ## Dependencies
 
