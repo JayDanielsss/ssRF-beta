@@ -1,0 +1,4 @@
+# measured per lab setup (read by rf_calibration.py when present): not in the repo
+fm_offset.json
+am_cal.json
+am_dyn.json

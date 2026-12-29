@@ -22,6 +22,8 @@ class Cfg:
         self.gen_addr = DEFAULT_GEN_ADDR
         self.gen_send_mode = GEN_MODE_TCP
         self.gen_rf_seconds = 30.0
-        self.gen_bin_us = 51.0
-        self.gen_step_us = 15.0
+        self.gen_bin_us = 10.0
+        self.gen_step_us = 0.0
+        self.model_input = 'real'  # instrument loop: 'real' (LabVIEW's spectrum) or 'sim' (the simulated sample)
+        self.gen_auto = 'hold'  # instrument loop: 'hold' (Send button) or 'every' NMR exp loop
         self.paused = False

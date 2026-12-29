@@ -1,16 +1,22 @@
 {
   "setup": {
-    "center_mhz": 32.59,
+    "center_mhz": 32.68,
     "span_khz": 500.0,
-    "rate_hz": 100000.0,
-    "max_dbm": -5.0,
-    "am_depth_db": 10.0,
+    "rate_hz": 800000.0,
+    "max_dbm": 1.0,
+    "am_depth_db": 40.0,
     "fm_volts_at_edge": 1.0,
-    "am_volts_max": 1.0
+    "am_volts_max": 1.0,
+    "dark_fm_khz": 950.0,
+    "mxg_address": "TCPIP0::<MXG IP>::5025::SOCKET",
+    "tcp_port": 5025
   },
   "calibration": {
-    "fm_offset_khz": 0.0,
-    "fm_gain": 1.0,
+    "fm_offset_khz": -6.0,
+    "fm_gain": 0.9755,
     "am_delay_us": 0.0
-  }
+  },
+  "fm_offset_json": "fm_offset.json",
+  "am_cal_json": "am_cal.json",
+  "am_dyn_json": "am_dyn.json"
 }

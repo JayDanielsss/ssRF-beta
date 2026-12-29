@@ -179,6 +179,16 @@ class LoopWindow(QtWidgets.QMainWindow):
         nmr_tab_lay = widgets.QFormLayout(nmr_tab)
         nmr_tab_lay.setContentsMargins(8, 8, 8, 8)
         nmr_tab_lay.addRow('TCP port', self.nmr_port)
+        self.model_input = widgets.QComboBox()
+        self.model_input.addItem('real NMR (LabVIEW spectrum)', 'real')
+        self.model_input.addItem('simulated sample (LabVIEW sets the pace)', 'sim')
+        idx = self.model_input.findData(str(getattr(cfg, 'model_input', 'real')))
+        self.model_input.setCurrentIndex(idx if idx >= 0 else 0)
+        self.model_input.setToolTip(
+            'What the models read in the instrument loop. simulated sample: each LabVIEW spectrum starts one NMR exp '
+            'loop, but the models infer from the simulated sample, which also gets the RF profile. For bench tests '
+            '(RF into the scope or a load): the RF does not follow the real target')
+        nmr_tab_lay.addRow('model input', self.model_input)
         inst_tabs.addTab(nmr_tab, 'NMR')
         gen_tab = widgets.QWidget()
         gen_tab.setObjectName('root')
@@ -193,6 +203,14 @@ class LoopWindow(QtWidgets.QMainWindow):
         self.addr_note.setWordWrap(True)
         self.addr_note.setToolTip(self._fields['gen_addr'])
         self.send_btn = widgets.QPushButton('Send inferred program')
+        self.gen_auto = widgets.QComboBox()
+        self.gen_auto.addItem('manual (Send button)', 'hold')
+        self.gen_auto.addItem('NMR exp loop', 'every')
+        idx = self.gen_auto.findData(str(getattr(cfg, 'gen_auto', 'hold')))
+        self.gen_auto.setCurrentIndex(idx if idx >= 0 else 0)
+        self.gen_auto.setToolTip(
+            'When the inferred RF profile goes to the generator. NMR exp loop: each spectrum from LabVIEW, the '
+            'model\'s inference, and the RF profile it gives. The Send button sends the profile on screen now')
         edit_addr.clicked.connect(lambda: self._edit_field(
             'gen_addr', 'RF generator', 'host:5025 or MXG VISA resource', self.addr_note))
         self.send_btn.clicked.connect(lambda: self._submit(('send', None)))
@@ -201,6 +219,7 @@ class LoopWindow(QtWidgets.QMainWindow):
         gen_tab_lay.addRow('RF on time s', self.gen_rf_seconds)
         gen_tab_lay.addRow('bin dwell us', self.gen_bin_us)
         gen_tab_lay.addRow('step us', self.gen_step_us)
+        gen_tab_lay.addRow('send to generator', self.gen_auto)
         gen_tab_lay.addRow(self.send_btn)
         inst_tabs.addTab(gen_tab, 'Generator')
         nmr_lay.addRow(inst_tabs)
@@ -272,6 +291,8 @@ class LoopWindow(QtWidgets.QMainWindow):
         self.mode.toggled.connect(self._on_mode)
         self.gen_send_mode.currentIndexChanged.connect(self._on_gen_mode)
         self.gen_send_mode.currentIndexChanged.connect(self._push)
+        self.gen_auto.currentIndexChanged.connect(self._push)
+        self.model_input.currentIndexChanged.connect(self._push)
         for widget in (self.gen_rf_seconds, self.gen_bin_us, self.gen_step_us):
             widget.valueChanged.connect(self._push)
         self._sync_enabled()
@@ -343,6 +364,8 @@ class LoopWindow(QtWidgets.QMainWindow):
             'gen_rf_seconds': float(self.gen_rf_seconds.value()),
             'gen_bin_us': float(self.gen_bin_us.value()),
             'gen_step_us': float(self.gen_step_us.value()),
+            'gen_auto': self.gen_auto.currentData(),
+            'model_input': self.model_input.currentData(),
         }
         if self._p0_ready:
             cfg['p0'] = float(self.p0.value())
@@ -395,6 +418,7 @@ class LoopWindow(QtWidgets.QMainWindow):
             widget.setEnabled(live and mxg)
         if live:
             self.send_btn.setEnabled(not unh)
+            self.gen_auto.setEnabled(not unh)
             self.send_btn.setToolTip(
                 'UNH protocol is not implemented yet' if unh else 'Send the latest inferred program'
             )
@@ -466,6 +490,20 @@ class LoopWindow(QtWidgets.QMainWindow):
             if idx >= 0:
                 self.gen_send_mode.setCurrentIndex(idx)
             self.gen_send_mode.blockSignals(False)
+        auto = str(snap.get('gen_auto', 'hold'))
+        if self.gen_auto.currentData() != auto:  # keep the box in step with the engine
+            self.gen_auto.blockSignals(True)
+            idx = self.gen_auto.findData(auto)
+            if idx >= 0:
+                self.gen_auto.setCurrentIndex(idx)
+            self.gen_auto.blockSignals(False)
+        model_input = str(snap.get('model_input', 'real'))
+        if self.model_input.currentData() != model_input:
+            self.model_input.blockSignals(True)
+            idx = self.model_input.findData(model_input)
+            if idx >= 0:
+                self.model_input.setCurrentIndex(idx)
+            self.model_input.blockSignals(False)
         err = str(snap.get('err') or '').strip()
         self._set_error_banner(err)
         self.status.setText(status_text(snap))
@@ -482,9 +520,12 @@ class LoopWindow(QtWidgets.QMainWindow):
             self.ax_s.set_title('NMR readout', color='#E6E9EF', fontsize=13)
         else:
             self.spec_line.set_data(snap['nmr_freq'], snap['nmr_y'])
+            hybrid = snap.get('instrument') and snap.get('model_input') == 'sim'
             self.ax_s.set_title(
+                (f"simulated NMR (model input)  ·  LabVIEW #{int(snap.get('nmr_real_n') or 0)}    "
+                 f"t = {snap['nmr_t']:.2f} s") if hybrid else
                 f"NMR average  σ {snap['nmr_noise']:.4g}    t = {snap['nmr_t']:.2f} s",
-                color='#E6E9EF', fontsize=13,
+                color='#F2B84B' if hybrid else '#E6E9EF', fontsize=13,
             )
             self.ax_s.relim()
             self.ax_s.autoscale_view()

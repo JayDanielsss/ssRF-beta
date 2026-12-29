@@ -157,6 +157,7 @@ class NmrListener:
         self._srv = None
         self._conn = None
         self._q = queue.Queue()
+        self.on_arrival = None  # called (from this thread) after each spectrum is queued
         self._err = ''
         self._retry_at = 0.0
 
@@ -296,6 +297,8 @@ class NmrListener:
         text = text.replace('\r', '').strip()
         if text and not text.startswith(';'):
             self._q.put(text)
+            if self.on_arrival is not None:
+                self.on_arrival()
 
 
 __all__ = ['NMR_PORT', 'NmrListener', 'TRIG_HEADER_LEN', 'parse_nmr_payload', 'parse_trig_payload']

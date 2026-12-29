@@ -92,7 +92,7 @@ def send_unh_program(_program, _address):
     raise RuntimeError('UNH generator protocol is not implemented yet')
 
 
-def send_program(mode, address, program, *, u_max, seconds=30.0, bin_us=51.0, step_us=15.0):
+def send_program(mode, address, program, *, u_max, seconds=30.0, bin_us=51.0, step_us=0.0):
     program = trim_rf_program(program, u_max)
     if program['powers'].size == 0:
         raise ValueError('No RF bins above the power cut; nothing to send')
