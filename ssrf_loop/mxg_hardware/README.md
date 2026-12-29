@@ -10,8 +10,7 @@ Plays ssRF-beta's RF power profile on an Agilent/Keysight **MXG N5181A** through
 4. [Run through the socket](#4-run-through-the-socket)
 5. [What happens to a profile](#5-what-happens-to-a-profile)
 6. [Check the RF on the scope](#6-check-the-rf-on-the-scope)
-7. [Try it without hardware](#7-try-it-without-hardware)
-8. [How the code is organised](#8-how-the-code-is-organised)
+7. [How the code is organised](#7-how-the-code-is-organised)
 
 Only one program can hold the MXG and the NI card: close fastrf (or any other driver) first.
 
@@ -33,7 +32,6 @@ Each lab PC keeps its own addresses and ports. The files in the repository have 
 
 On the lab PC, the filled-in files and the calibration are kept in `~/Desktop/Forhad/lab_settings/`. After a fresh clone:
 
-**terminal, lab PC (MSYS2)**
 ```bash
 cp ~/Desktop/Forhad/lab_settings/*.json ssrf_loop/mxg_hardware/
 ```
@@ -52,7 +50,6 @@ ssRF-beta's own defaults (`NMR_PORT`, `DEFAULT_GEN_ADDR` in `../constants.py`) c
 
 ssRF-beta calls `playback.py` itself: the shortest path from a spectrum to the RF, and no extra program to start.
 
-**terminal, lab PC (MSYS2)**
 ```bash
 python run_loop.py
 ```
@@ -64,16 +61,11 @@ In the window:
 4. **bin dwell us** 10, **step us** 0.
 5. **send to generator** → **manual (Send button)** to try one profile, or **NMR exp loop** to send one per spectrum.
 
-**Check that it works**
-- [ ] the first profile takes about half a second (it connects and sets up the MXG); the next ones play at once
-- [ ] no error line in the window
-- [ ] the RF goes off 60 s after the last profile, or at once when you untick **Instrument loop** or change the RF protocol
-
 ## 4. Run through the socket
 
 The same drive behind a socket, for ssRF-beta's TCP mode. Use it to run the drive in its own terminal, where you see each profile it plays.
 
-**terminal 1, lab PC (MSYS2)**
+**terminal 1**
 ```bash
 python -m ssrf_loop.mxg_hardware.tcp_server
 ```
@@ -94,10 +86,6 @@ The server reads ssRF-beta's list (`SOUR:LIST:FREQ` in R, `SOUR:LIST:POW` in U) 
 | `--host 0.0.0.0` | accept other computers (no login: only on a trusted network) |
 | `--dry-run` | print the MXG commands, no hardware |
 
-**Check that it works**
-- [ ] terminal 1 prints `played N bins: ...` for each profile
-- [ ] Ctrl+C in terminal 1: RF off, MXG released
-
 ## 5. What happens to a profile
 
 Both ways above go through `playback.py`, so they behave the same: one pass per profile, RF dark between, RF off after 60 s.
@@ -112,38 +100,11 @@ Both ways above go through `playback.py`, so they behave the same: one pass per 
 
 Measures each profile the drive plays, bin by bin, against what was asked. It runs beside either way above and never slows the drive.
 
-**terminal, lab PC (MSYS2)**
 ```bash
 python -m ssrf_loop.mxg_hardware.scope_view
 ```
-It prints `waiting for the drive at 127.0.0.1:5101`, and starts measuring with the next profile played.
 
-- **Shows:** driven against measured (MHz or R, dBm or mW, or against time), each bin's dB and kHz errors, the bin table.
-- **save every profile:** every bin to `data/run_<date>-<time>_<dwell>us.csv` (a new file per dwell).
-- **Correct FM offset:** the median frequency error of the last pass becomes the MXG's FM offset, applied at once and saved to `fm_offset.json`. Use it at the start of a session.
-- The scope reads about two records a second; with profiles coming faster it measures the newest each time.
-
-**Check that it works**
-- [ ] each bin's power within a few tenths of a dB of the asked one
-- [ ] each bin's frequency within a few kHz (after **Correct FM offset**)
-
-## 7. Try it without hardware
-
-Every part has a dry mode, so the whole path can be run on any computer.
-
-**terminal (any computer)**
-```bash
-python ssrf_loop/run_power_profile.py ssrf_loop/profile_example.csv --plan   # the bins, volts, calibration
-python -m ssrf_loop.mxg_hardware.tcp_server --dry-run                        # MXG commands printed
-python -m ssrf_loop.mxg_hardware.scope_view --dry-run                        # made-up scope records
-python run_loop.py --check                                                   # ssRF-beta's own check
-```
-
-With the server and the scope window running dry, ssRF-beta's TCP mode at `127.0.0.1:5025` sends profiles through the whole path, and the dry window measures them.
-
-**On the bench** (hardware, no ssRF-beta): `run_power_profile.py profile.csv --bin-us 10 --seconds 5` holds the RF on that profile for 5 s; `--hold FM_V AM_V` holds fixed volts.
-
-## 8. How the code is organised
+## 7. How the code is organised
 
 For anyone changing it: hardware in one file, math in another, and a thin layer between them and ssRF-beta.
 
