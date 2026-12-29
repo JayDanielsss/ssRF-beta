@@ -29,15 +29,23 @@ The card runs at 800 kS/s, ±1 V on both outputs. The MXG is set up at connect (
 
 ## 2. Settings
 
-Each lab PC keeps its own addresses and ports. Edit them once, not in the code.
+Each lab PC keeps its own addresses and ports. The files in the repository have placeholders (`<MXG IP>`, `<scope IP>`); edit them once, not in the code, and don't commit the real values.
+
+On the lab PC, the filled-in files and the calibration are kept in `~/Desktop/Forhad/lab_settings/`. After a fresh clone:
+
+**terminal, lab PC (MSYS2)**
+```bash
+cp ~/Desktop/Forhad/lab_settings/*.json ssrf_loop/mxg_hardware/
+```
+ssRF-beta's own defaults (`NMR_PORT`, `DEFAULT_GEN_ADDR` in `../constants.py`) can be set in its window instead.
 
 | to change | edit |
 |---|---|
-| MXG address | `mxg_address` in `rf_calibration_defaults.json` (for example `TCPIP0::<MXG IP>::5025::SOCKET`) |
+| MXG address | `mxg_address` in `rf_calibration_defaults.json` (`TCPIP0::<MXG IP>::5025::SOCKET`) |
 | the socket's port | `tcp_port` in `rf_calibration_defaults.json` (default 5025, lab: 5100); ssRF-beta's TCP address must match |
 | bin dwell | the Generator tab's **bin dwell us** (default in `../config.py`); `tcp_server --bin-us` |
 | centre, R scale, U → mW, max power, depth kept, dark tone, idle-off | `setup` in `rf_calibration_defaults.json`, or the defaults in `rf_calibration.py` (`Setup`) |
-| scope address, cable loss (2.5 dB), trigger, search window | `scope_settings.json` (or the scope window's address field) |
+| scope address (`TCPIP::<scope IP>::INSTR`), cable loss (2.5 dB), trigger, search window | `scope_settings.json` (or the scope window's address field) |
 | which bins ssRF-beta sends at all (1 % cut) | `RF_BIN_POWER_CUT_REL` in `../constants.py` |
 
 ## 3. Run with ssRF-beta

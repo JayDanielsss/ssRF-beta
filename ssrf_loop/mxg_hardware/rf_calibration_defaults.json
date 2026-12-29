@@ -7,7 +7,9 @@
     "am_depth_db": 40.0,
     "fm_volts_at_edge": 1.0,
     "am_volts_max": 1.0,
-    "dark_fm_khz": 950.0
+    "dark_fm_khz": 950.0,
+    "mxg_address": "TCPIP0::<MXG IP>::5025::SOCKET",
+    "tcp_port": 5025
   },
   "calibration": {
     "fm_offset_khz": -6.0,

@@ -1,5 +1,5 @@
 {
-  "scope_address": "",
+  "scope_address": "TCPIP::<scope IP>::INSTR",
   "monitor_port": 5101,
   "loss_db": 2.5,
   "trigger_db": -12.0,
