@@ -11,6 +11,7 @@ class LoopWorker(QtCore.QObject):
     """Clock, inference, and SCPI. One posted signal; the latest snapshot wins."""
 
     ready = Signal()
+    arrived = Signal()  # a LabVIEW spectrum is queued: tick now, not at the next 40 ms
 
     def __init__(self, engine, boot):
         super().__init__()
@@ -45,6 +46,8 @@ class LoopWorker(QtCore.QObject):
         self._timer.setInterval(40)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+        self.arrived.connect(self._tick, QtCore.Qt.ConnectionType.QueuedConnection)
+        self.engine.nmr.on_arrival = self.arrived.emit
         self._tick()
 
     def _tick(self):

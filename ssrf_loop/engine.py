@@ -380,28 +380,11 @@ class LoopEngine:
             self.pq_input = f"NMR average of {int(self.cfg.sweeps)} sweeps"
         self._apply_models(observed, total, freq, enqueue=True)
 
-    def _apply_models(self, observed, pulse_spec, freq, enqueue, *, raise_on_error=True):
+    def _apply_models(self, observed, pulse_spec, freq, enqueue, *, raise_on_error=True, on_program=None):
         observed = np.asarray(observed, float)
         pulse_spec = np.asarray(pulse_spec, float)
         freq = np.asarray(freq, float)
         errors = []
-
-        pol_bins = int(self.polarization_stats['num_bins'])
-        try:
-            if observed.size != pol_bins:
-                raise ValueError(f'spectrum has {observed.size} bins, expects {pol_bins}')
-            t0 = time.perf_counter()
-            p, q, self.step = predict_polarization(
-                self.polarization_net, self.polarization_stats, observed, self.playback)
-            self.pq_dt = time.perf_counter() - t0
-            self.pq = (p, q)
-            self.pq_t.append(float(self.model.t))
-            self.pq_p.append(p)
-            self.pq_q.append(q)
-        except Exception as exc:
-            msg = f'Polarization model: {exc}'
-            print(f'[Model] {msg}', file=sys.stderr, flush=True)
-            errors.append(msg)
 
         try:
             if pulse_spec.size != self.obs_dim:
@@ -420,6 +403,26 @@ class LoopEngine:
                     })
         except Exception as exc:
             msg = f'RF profile model: {exc}'
+            print(f'[Model] {msg}', file=sys.stderr, flush=True)
+            errors.append(msg)
+        if on_program is not None:  # the RF program does not use P/Q: send it before the P/Q model runs
+            on_program()
+
+
+        pol_bins = int(self.polarization_stats['num_bins'])
+        try:
+            if observed.size != pol_bins:
+                raise ValueError(f'spectrum has {observed.size} bins, expects {pol_bins}')
+            t0 = time.perf_counter()
+            p, q, self.step = predict_polarization(
+                self.polarization_net, self.polarization_stats, observed, self.playback)
+            self.pq_dt = time.perf_counter() - t0
+            self.pq = (p, q)
+            self.pq_t.append(float(self.model.t))
+            self.pq_p.append(p)
+            self.pq_q.append(q)
+        except Exception as exc:
+            msg = f'Polarization model: {exc}'
             print(f'[Model] {msg}', file=sys.stderr, flush=True)
             errors.append(msg)
 
@@ -462,8 +465,9 @@ class LoopEngine:
         self.nmr_shown = self.readout
         self.pq_input = 'NMR socket'
         before = self.program
-        self.err = self._apply_models(y, y, freq, enqueue=False, raise_on_error=False)
-        self._auto_send(before)
+        self.err = self._apply_models(y, y, freq, enqueue=False, raise_on_error=False,
+                                      on_program=lambda: self._send_now(before))
+        self._join_send_err()
 
     def _simulated_loop(self, real_err):
         """One NMR exp loop paced by a LabVIEW spectrum, with the simulated sample as the model's input: infer from
@@ -475,21 +479,32 @@ class LoopEngine:
         self.nmr_shown = self.readout
         self.pq_input = f'simulated sample, paced by LabVIEW spectrum #{self.nmr_real_n}'
         before = self.program
-        err = self._apply_models(y, total, freq, enqueue=False, raise_on_error=False)
+        err = self._apply_models(y, total, freq, enqueue=False, raise_on_error=False,
+                                 on_program=lambda: self._send_now(before))
         self.err = '; '.join(e for e in (real_err and f'LabVIEW spectrum not read: {real_err}', err) if e)
         if self.program is not before and self.program is not None:
             self._accept({'powers': np.asarray(self.program['powers'], float).copy(),
                           'duration': float(self.program['duration'])})
-        self._auto_send(before)
+        self._join_send_err()
 
     def _auto_send(self, before):
         """auto send (instrument loop): the program just inferred from a new NMR spectrum, sent as the Send button
         sends it."""
+        self._send_now(before)
+        self._join_send_err()
+
+    def _send_now(self, before):
+        """auto send, as soon as the RF program exists (the P/Q model runs after it)."""
+        self._send_err = ''
         if self.program is before or self.cfg.gen_auto != 'every' or not self.cfg.instrument:
             return
         err = self.err
         self.send()
-        self.err = '; '.join(e for e in (err, self.err) if e)
+        self._send_err, self.err = self.err, err
+
+    def _join_send_err(self):
+        self.err = '; '.join(e for e in (self.err, getattr(self, '_send_err', '')) if e)
+        self._send_err = ''
 
     def send(self):
         try:
